@@ -8,8 +8,9 @@ students, trades, DEX, AREAS = SIM["students"], SIM["trades"], SIM["DEX"], SIM["
 NICKS = ["정민지", "박준혁", "정민영", "이소미"]          # 시뮬레이션 안의 이름
 DBNAME = {"정민지": "학생A", "박준혁": "학생B", "정민영": "학생C", "이소미": "학생D"}  # 앱 계정 이름
 lit = lambda s: "'" + str(s).replace("'", "''") + "'"
-P = "dec0de13"
-CLS = "(select id from public.classes where class_code = '0213')"
+CODE = os.environ.get("DEMO_CODE", "0213")                 # 학급 코드
+P = os.environ.get("DEMO_PREFIX", "dec0de13")             # 시연 기록 id 앞 8글자(학급마다 다르게)
+CLS = f"(select id from public.classes where class_code = '{CODE}')"
 
 plan = []
 for st in students.values():
@@ -29,8 +30,28 @@ AREA_SQL = """case
     when q.tag ~ '없는' and q.tag ~ '(덧셈|뺄셈)' then 1
   end"""
 
+CREATE = "" if CODE == "0213" else f"""-- 0-1) 학생A~D가 없으면 만들기 (비밀번호는 학급 0213의 같은 이름 학생과 같게, 없으면 1234)
+insert into public.students (class_id, nickname, pw_hash, created_at)
+select c.id, v.nick,
+       coalesce((select s0.pw_hash from public.students s0 join public.classes c0 on c0.id = s0.class_id
+                 where c0.class_code = '0213' and s0.nickname = v.nick),
+                '$2b$10$0V7JeeQslKyPZuI3PmonwOf4zqBPwQpgdMkRdlarvvAtLoLKE7uFS'),
+       '2026-03-31 15:00+09'
+from public.classes c, (values ('학생A'), ('학생B'), ('학생C'), ('학생D')) v(nick)
+where c.class_code = '{CODE}'
+  and not exists (select 1 from public.students s where s.class_id = c.id and s.nickname = v.nick);
+
+-- 0-2) 등장 세대에 1·2·9세대 더하기 (도감에 쓰는 포켓몬)
+update public.classes set settings = jsonb_set(coalesce(settings, '{{}}'::jsonb), '{{gens}}',
+  (select to_jsonb(array_agg(distinct x order by x)) from (
+     select jsonb_array_elements_text(coalesce(settings->'gens', '[1]'::jsonb))::int as x
+     union select unnest(array[1, 2, 9])) u))
+where class_code = '{CODE}';
+
+"""
+
 HEAD = f"""-- ================================================================
--- 시연용 활동 기록 만들기 — 학급 코드 0213 (사전·사후 평가 기반)
+-- 시연용 활동 기록 만들기 — 학급 코드 {CODE} (사전·사후 평가 기반)
 --   학생A · 학생B · 학생C · 학생D (학급 이름: 특수교육사례발표대회 제출용)
 -- 기간 2026-04-01 ~ 2026-10-30
 --
@@ -40,17 +61,17 @@ HEAD = f"""-- ================================================================
 --   학생마다 그달 공부한 영역의 문제로 풀이 기록을 만들고, 영역별 정답률이 사전 → 사후 수준으로 움직이게 함
 --
 -- 만드는 것
---   · 풀이 기록 {len(plan):,}개: 문제풀이 · 배틀 · 레이드 (학급 0213 문제를 태그로 영역 ①~⑤에 나눠 고름)
+--   · 풀이 기록 {len(plan):,}개: 문제풀이 · 배틀 · 레이드 (학급 {CODE} 문제를 태그로 영역 ①~⑤에 나눠 고름)
 --   · 배틀 평일 하루 2회(빠짐없이) + 주말 가끔 + 간식 배틀 · 야생 탐색 약 2/3 성공
 --   · 레이드 매달 1회(전설 포켓몬, 그달 주로 배운 영역의 형성평가) — 실패하면 다시 도전한 기록까지
 --   · 학생 상태(포인트·레벨·경험치·가방·배틀 포켓몬·진화·도감 보상·가입일 3/31), 도감, 교환 {len(trades)}건, 문제 은행 오답률
 --
 -- 안전장치
---   · 실행 전 확인: 학급 0213, 학생 4명, 등장 세대(1·2·9세대 포함), 영역별 객관식 문제가 있는지
+--   · 실행 전 확인: 학급 {CODE}, 학생 4명, 등장 세대(1·2·9세대 포함), 영역별 객관식 문제가 있는지
 --     → 하나라도 다르면 아무것도 바꾸지 않고 멈추며 이유(지금 학급의 태그 목록 등)를 알려 줌
---   · 4명의 원래 상태·도감은 demo_backup_0213 표에 보관(처음 보관한 것 유지) → 지우기 SQL로 되돌림
+--   · 4명의 원래 상태·도감은 demo_backup_{CODE} 표에 보관(처음 보관한 것 유지) → 지우기 SQL로 되돌림
 --   · 시연 풀이 기록·교환 기록의 id는 모두 {P}- 로 시작 → 다른 기록은 건드리지 않음
---   · 여러 번 실행해도 됨 (이전 0213 시연 기록을 지우고 다시 만듦)
+--   · 여러 번 실행해도 됨 (이전 {CODE} 시연 기록을 지우고 다시 만듦)
 -- ================================================================
 begin;
 
@@ -60,15 +81,15 @@ select q.id, q.type, q.difficulty, coalesce(q.raid_only, false) as raid_only, q.
   {AREA_SQL} as area
 from public.questions q where q.class_id = {CLS};
 
-do $$
+{CREATE}do $$
 declare cls uuid; n int; g jsonb; miss text; tags text;
 begin
-  select id, settings->'gens' into cls, g from public.classes where class_code = '0213';
-  if cls is null then raise exception '학급 코드 0213을 찾을 수 없어요.'; end if;
+  select id, settings->'gens' into cls, g from public.classes where class_code = '{CODE}';
+  if cls is null then raise exception '학급 코드 {CODE}을 찾을 수 없어요.'; end if;
   select count(*) into n from public.students where class_id = cls and nickname in ('학생A','학생B','학생C','학생D');
-  if n <> 4 then raise exception '학급 0213에서 학생 4명(학생A·학생B·학생C·학생D)을 모두 찾지 못했어요 (찾은 수: %).', n; end if;
+  if n <> 4 then raise exception '학급 {CODE}에서 학생 4명(학생A·학생B·학생C·학생D)을 모두 찾지 못했어요 (찾은 수: %).', n; end if;
   if g is null or not (g @> '[1,2,9]'::jsonb) then
-    raise exception '학급 0213의 등장 세대가 %예요. 이 SQL은 1·2·9세대 포켓몬을 쓰므로, 교사 메뉴 → 시스템 설정에서 1·2·9세대를 켜 주세요.', coalesce(g::text, '[1] (설정 없음)');
+    raise exception '학급 {CODE}의 등장 세대가 %예요. 이 SQL은 1·2·9세대 포켓몬을 쓰므로, 교사 메뉴 → 시스템 설정에서 1·2·9세대를 켜 주세요.', coalesce(g::text, '[1] (설정 없음)');
   end if;
   select string_agg('영역 ' || a::text, ', ') into miss
   from unnest(array[{",".join(map(str, need_areas))}]) a
@@ -80,14 +101,14 @@ begin
 end $$;
 
 -- 1) 원래 상태 보관 (처음 실행할 때 한 번만)
-create table if not exists public.demo_backup_0213 (
+create table if not exists public.demo_backup_{CODE} (
   student_id uuid primary key,
   student jsonb not null,
   catches jsonb not null,
   saved_at timestamptz not null default now()
 );
-alter table public.demo_backup_0213 enable row level security;
-insert into public.demo_backup_0213 (student_id, student, catches)
+alter table public.demo_backup_{CODE} enable row level security;
+insert into public.demo_backup_{CODE} (student_id, student, catches)
 select s.id,
        jsonb_build_object('points', s.points, 'xp', s.xp, 'level', s.level, 'inventory', s.inventory,
                           'game_state', s.game_state, 'created_at', s.created_at),
@@ -96,7 +117,7 @@ from public.students s
 where s.class_id = {CLS} and s.nickname in ('학생A','학생B','학생C','학생D')
 on conflict (student_id) do nothing;
 
--- 2) 이전 0213 시연 기록 되돌리기
+-- 2) 이전 {CODE} 시연 기록 되돌리기
 update public.questions q set tries = greatest(0, q.tries - x.t), wrong = greatest(0, q.wrong - x.w)
 from (select question_id, count(*) t, count(*) filter (where not correct) w
         from public.answer_logs where id::text like '{P}-%' and question_id is not null group by question_id) x
@@ -205,7 +226,7 @@ where l.id::text like '{P}-%'
 group by 1, 2 order by 1, 2;
 """
 
-out = os.path.join(HERE, "시연기록_만들기_0213.sql")
+out = os.path.join(HERE, f"시연기록_만들기_{CODE}.sql")
 with open(out, "w", encoding="utf-8") as f:
     f.write(HEAD)
     for i in range(0, len(plan), 1000):
@@ -225,11 +246,11 @@ with open(out, "w", encoding="utf-8") as f:
         for i, (at, a, x, b, y) in enumerate(trades))
     f.write(TAIL.replace("__STUDENTS__", srows).replace("__CATCHES__", crows).replace("__TRADES__", trows))
 
-with open(os.path.join(HERE, "시연기록_지우기_0213.sql"), "w", encoding="utf-8") as f:
+with open(os.path.join(HERE, f"시연기록_지우기_{CODE}.sql"), "w", encoding="utf-8") as f:
     f.write(f"""-- ================================================================
--- 시연용 활동 기록 지우기 — 학급 0213 학생 4명을 시연 전 상태로 되돌림
+-- 시연용 활동 기록 지우기 — 학급 {CODE} 학생 4명을 시연 전 상태로 되돌림
 --   · 시연 풀이 기록·교환 기록({P}-) 삭제 + 문제 오답률 원래대로
---   · 포인트·레벨·가방·게임 상태·가입일·도감을 demo_backup_0213 보관본으로 복원
+--   · 포인트·레벨·가방·게임 상태·가입일·도감을 demo_backup_{CODE} 보관본으로 복원
 -- ================================================================
 begin;
 update public.questions q set tries = greatest(0, q.tries - x.t), wrong = greatest(0, q.wrong - x.w)
@@ -240,18 +261,18 @@ delete from public.answer_logs where id::text like '{P}-%';
 delete from public.trades where id::text like '{P}-%';
 do $$
 begin
-  if to_regclass('public.demo_backup_0213') is null then return; end if;
+  if to_regclass('public.demo_backup_{CODE}') is null then return; end if;
   update public.students s set
     points = (b.student->>'points')::int, xp = (b.student->>'xp')::int, level = (b.student->>'level')::int,
     inventory = b.student->'inventory', game_state = b.student->'game_state',
     created_at = (b.student->>'created_at')::timestamptz
-  from public.demo_backup_0213 b where b.student_id = s.id;
-  delete from public.catches c using public.demo_backup_0213 b where c.student_id = b.student_id;
+  from public.demo_backup_{CODE} b where b.student_id = s.id;
+  delete from public.catches c using public.demo_backup_{CODE} b where c.student_id = b.student_id;
   insert into public.catches (student_id, pokemon_id, method, caught_at, count, shiny)
   select b.student_id, (e->>'pokemon_id')::smallint, coalesce(e->>'method', 'battle'),
          coalesce((e->>'caught_at')::timestamptz, now()), coalesce((e->>'count')::int, 1), coalesce((e->>'shiny')::boolean, false)
-  from public.demo_backup_0213 b, jsonb_array_elements(b.catches) e;
-  drop table public.demo_backup_0213;
+  from public.demo_backup_{CODE} b, jsonb_array_elements(b.catches) e;
+  drop table public.demo_backup_{CODE};
 end $$;
 commit;
 select count(*) as 남은_시연기록 from public.answer_logs where id::text like '{P}-%';
