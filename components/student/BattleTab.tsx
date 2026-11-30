@@ -20,7 +20,8 @@ import HpBar from "@/components/HpBar";
 import MathText from "@/components/MathText";
 import { revealEl } from "@/lib/scroll";
 import { PassageBox, SvgImage, useQuestionMedia, needsMedia } from "@/components/student/QuestionMedia";
-import { areaGrouping } from "@/lib/areas";
+import { areaTree, matchPick, AreaPick } from "@/lib/areas";
+import AreaPicker from "@/components/student/AreaPicker";
 
 interface Props {
   student: StudentData;
@@ -84,7 +85,7 @@ export default function BattleTab({ student, setStudent, moveDiff, timerOn, time
   const [sprayAsk, setSprayAsk] = useState<{ snack?: SnackKind } | null>(null); // 스프레이 사용 여부 모달
   const [stonePick, setStonePick] = useState(false); // 이브이형 돌 진화 갈래 선택 모달
   const [confirmEvo, setConfirmEvo] = useState<{ to: number; method: "wins" | "points" } | null>(null); // 승수/포인트 진화 확인 모달
-  const [subject, setSubject] = useState("");    // M7: 배틀 출제 과목 ("" = 전체)
+  const [pick, setPick] = useState<AreaPick>({ subject: "", unit: "" }); // 배틀 출제 범위(교과→단원, "" = 전체)
   const [busyAction, setBusyAction] = useState(false);
   const wildHpRef = useRef(0);
   const studentRef = useRef(student);
@@ -118,13 +119,9 @@ export default function BattleTab({ student, setStudent, moveDiff, timerOn, time
   }, []);
 
   // M7: 한 배틀은 한 영역 안에서만 출제 — lib/areas.ts (과목이 하나뿐이면 '·' 뒤 영역으로 묶음)
-  const grouping = useMemo(() => areaGrouping((bank ?? []).map((q) => q.tag)), [bank]);
-  const byUnit = grouping.byUnit;
-  const subjects = grouping.areas;
-  const activeBank = useMemo(
-    () => (subject ? (bank ?? []).filter((q) => grouping.areaOf(q.tag) === subject) : (bank ?? [])),
-    [bank, subject, grouping]
-  );
+  // 교과 → 단원 두 단계 선택 — lib/areas.ts
+  const tree = useMemo(() => areaTree((bank ?? []).map((q) => q.tag)), [bank]);
+  const activeBank = useMemo(() => (bank ?? []).filter((q) => matchPick(q.tag, pick)), [bank, pick]);
 
   const activeCount = activeBank.length;
 
@@ -824,22 +821,8 @@ export default function BattleTab({ student, setStudent, moveDiff, timerOn, time
             </div>
           )}
 
-          {/* M7: 출제 과목 선택 — 교사가 허용(allowSubject)한 경우에만 노출 */}
-          {allowSubject && subjects.length > 1 && (
-            <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 8 }}>
-              <span style={{ fontSize: 11, color: "#5b7a99", flexShrink: 0 }}>{byUnit ? "출제 영역" : "출제 과목"}</span>
-              <select
-                value={subject}
-                onChange={(e) => setSubject(e.target.value)}
-                style={{ ...S.input, marginBottom: 0, flex: 1, padding: "8px 10px", fontSize: 12 }}
-              >
-                <option value="">{byUnit ? "전체 영역 섞어서" : "전체 과목 섞어서"}</option>
-                {subjects.map((s) => (
-                  <option key={s} value={s}>{s}만 나오게</option>
-                ))}
-              </select>
-            </div>
-          )}
+          {/* 출제 범위 선택(교과 → 단원) — 교사가 허용(allowSubject)한 경우에만 */}
+          {allowSubject && <AreaPicker tree={tree} pick={pick} onChange={setPick} />}
 
           <button onClick={() => beginBattle()} disabled={activeCount === 0 || battlesLeft <= 0} style={{ ...S.primaryBtn, width: "100%", opacity: activeCount === 0 || battlesLeft <= 0 ? 0.4 : 1 }}>
             야생 포켓몬을 찾는다! (오늘 {battlesLeft}번 남음)

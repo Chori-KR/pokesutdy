@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireStudent, jsonError, getClassSettings, recentResults } from "@/lib/api";
 import { loadQuestionMedia, loadSolvePool } from "@/lib/questionServe";
 import { scopeOf } from "@/lib/libraryShared";
-import { areaGrouping } from "@/lib/areas";
+import { areaGrouping, areaTree, matchPick } from "@/lib/areas";
 
 // 문제풀이 출제 (명세 §4.5): 출제 중(active) 문제 + 기본 문제 은행(켠 단원)에서 1개.
 // 학생에게 공부 범위(모둠·개별)가 있으면 그 단원 안에서만.
@@ -27,10 +27,10 @@ export async function GET(req: NextRequest) {
   if (auth instanceof NextResponse) return auth;
   const { supa, student } = auth;
   const { allowStudentSubject, lib } = await getClassSettings(supa, student.class_id);
-  if (!allowStudentSubject) return NextResponse.json({ allowed: false, areas: [] });
+  if (!allowStudentSubject) return NextResponse.json({ allowed: false, areas: [], tree: [] });
   const pool = await loadSolvePool(supa, student.class_id, lib, student.id);
   const g = areaGrouping(pool.map((q) => q.tag));
-  return NextResponse.json({ allowed: true, label: g.label, areas: g.areas });
+  return NextResponse.json({ allowed: true, label: g.label, areas: g.areas, tree: areaTree(pool.map((q) => q.tag)) });
 }
 
 export async function POST(req: NextRequest) {
@@ -51,9 +51,15 @@ export async function POST(req: NextRequest) {
 
   // 학생이 고른 영역(허용된 학급만) — 그 영역 문제 안에서만 출제
   const body = await req.json().catch(() => null);
+  // 교과 → 단원 (예전 화면이 보내는 area 한 칸도 받아 줌)
+  const subject = allowStudentSubject && typeof body?.subject === "string" ? body.subject : "";
+  const unit = allowStudentSubject && typeof body?.unit === "string" ? body.unit : "";
   const area = allowStudentSubject && typeof body?.area === "string" ? body.area : "";
   let qs = all;
-  if (area) {
+  if (subject || unit) {
+    qs = all.filter((q) => matchPick(q.tag, { subject, unit }));
+    if (qs.length === 0) return jsonError(404, `'${unit || subject}'에 출제 중인 문제가 없어요. 다른 범위를 골라주세요.`);
+  } else if (area) {
     const g = areaGrouping(all.map((q) => q.tag));
     qs = all.filter((q) => g.areaOf(q.tag) === area);
     if (qs.length === 0) return jsonError(404, `'${area}'에 출제 중인 문제가 없어요. 다른 영역을 골라주세요.`);
