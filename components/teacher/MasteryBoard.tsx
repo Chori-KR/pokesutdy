@@ -17,7 +17,14 @@ const loadTexts = () => (textsP ??= fetch("/library/standards.json").then((r) =>
 
 const NONE: MasteryCell = { st: "none", n: 0, c: 0, lv: "", recent: [] };
 
-export default function MasteryBoard({ lib }: { lib: LibSettings }) {
+// 학습경로 2-2 B: 범위 성취기준을 이만큼 통과하면 다음 단원을 추천
+const READY = 0.8;
+
+export default function MasteryBoard({ lib, saveLib, showToast }: {
+  lib: LibSettings;
+  saveLib?: (patch: Partial<LibSettings>) => Promise<boolean>;
+  showToast?: (t: string) => void;
+}) {
   const index = useLibIndex();
   const [data, setData] = useState<StudentCells[] | null>(null);
   const [texts, setTexts] = useState<Record<string, string>>({});
@@ -39,6 +46,32 @@ export default function MasteryBoard({ lib }: { lib: LibSettings }) {
     }
     return { stdsOf, unitOfStd, tagOrder, unitName };
   }, [index]);
+
+  // 교과서 순서의 단원 목록(학년군 → 교과 → 단원) — 다음 단원 찾기용
+  const seq = useMemo(() => {
+    const out: { tag: string; subject: string }[] = [];
+    for (const b of index?.bands ?? []) for (const s of b.subjects) for (const u of s.units)
+      if ((u.stds ?? []).length) out.push({ tag: u.tag, subject: s.subject });
+    return out;
+  }, [index]);
+  // 범위의 교과마다, 범위에서 가장 뒤 단원 다음에 오는 같은 교과 단원(학년군을 넘어가도 됨)
+  const nextUnits = (tags: string[]) => {
+    const inSet = new Set(tags), out: string[] = [];
+    const subjects = [...new Set(seq.filter((x) => inSet.has(x.tag)).map((x) => x.subject))];
+    for (const sub of subjects) {
+      let last = -1;
+      seq.forEach((x, i) => { if (x.subject === sub && inSet.has(x.tag)) last = i; });
+      const nx = seq.slice(last + 1).find((x) => x.subject === sub && !inSet.has(x.tag));
+      if (nx) out.push(nx.tag);
+    }
+    return out.slice(0, 3);
+  };
+  // 범위 성취기준 중 통과 비율 (성취기준이 없으면 null)
+  const ratioOf = (m: StudentCells, tags: string[]) => {
+    let tot = 0, pass = 0;
+    for (const t of tags) for (const c of stdsOf.get(t) ?? []) { tot++; if (m.cells[c]?.st === "passed") pass++; }
+    return tot ? pass / tot : null;
+  };
 
   // 고를 수 있는 묶음: 모둠들, 개별 범위 학생들, 범위 없는 학생들
   const choices = useMemo(() => {
@@ -102,6 +135,61 @@ export default function MasteryBoard({ lib }: { lib: LibSettings }) {
               </button>
             ))}
           </div>
+          {cur && cur.tags && cur.members.length > 0 && saveLib && (() => {
+            // 학습경로 2-2 B: 다음 범위 추천
+            const tags = cur.tags;
+            const rs = cur.members.map((m) => ({ m, r: ratioOf(m, tags) })).filter((x) => x.r !== null) as { m: StudentCells; r: number }[];
+            if (!rs.length) return null;
+            const avg = rs.reduce((a, x) => a + x.r, 0) / rs.length;
+            const next = nextUnits(tags);
+            const pct = (x: number) => `${Math.round(x * 100)}%`;
+            const isGroup = cur.key.startsWith("g:");
+            const apply = async (newTags: string[], msg: string) => {
+              if (isGroup) {
+                const gid = cur.key.slice(2);
+                await saveLib({ groups: (lib.groups ?? []).map((g) => (g.id === gid ? { ...g, tags: newTags } : g)) });
+              } else {
+                await saveLib({ studentTags: { ...(lib.studentTags ?? {}), [cur.key.slice(2)]: newTags } });
+              }
+              showToast?.(msg);
+            };
+            const early = isGroup && avg < READY ? rs.filter((x) => x.r >= READY) : [];
+            const name = (t: string) => unitName.get(t)?.split("·")[1] ?? t;
+            return (
+              <div style={{ ...T.card, marginBottom: 8, fontSize: 12.5, lineHeight: 1.7,
+                background: avg >= READY ? "#effaf3" : "#fafbfc", border: `1px solid ${avg >= READY ? "#bfe6cd" : "#e6e9f0"}` }}>
+                <div>
+                  🎯 이 범위 성취기준 통과율 — {isGroup ? "모둠 평균 " : ""}<b style={{ color: avg >= READY ? "#1b7a4a" : "#333" }}>{pct(avg)}</b>
+                  <span style={{ color: "#999" }}> (다음 단원 추천 기준 {pct(READY)})</span>
+                </div>
+                {avg >= READY && (next.length > 0 ? (
+                  <div style={{ marginTop: 4 }}>
+                    <b>🎉 다음 단원으로 올라갈 준비가 됐어요.</b> 추천:
+                    {next.map((t) => (
+                      <div key={t} style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", marginTop: 4 }}>
+                        <span style={{ padding: "2px 9px", borderRadius: 8, background: "#e3f4f2", color: "#1f7a74", fontWeight: 600 }}>{t}</span>
+                        <button onClick={() => apply([...tags, t], `'${name(t)}'을(를) 범위에 추가했어요.`)} style={{ ...T.chip, color: "#1f8a8a", borderColor: "#9fd3cf" }}>➕ 범위에 추가</button>
+                        <button onClick={() => { if (confirm(`범위를 '${name(t)}' 하나로 바꿀까요? 지금 범위의 단원은 빠져요(기록은 남아요).`)) apply([t], `범위를 '${name(t)}'(으)로 바꿨어요.`); }} style={T.chip}>➡️ 이 단원으로 바꾸기</button>
+                      </div>
+                    ))}
+                  </div>
+                ) : <div style={{ marginTop: 4, color: "#1b7a4a" }}>🎉 범위의 성취기준을 거의 다 통과했어요. 같은 교과의 다음 단원이 없어요 — 🎯 범위 정하기에서 새 단원을 골라 주세요.</div>)}
+                {early.length > 0 && next.length > 0 && (
+                  <div style={{ marginTop: 6, paddingTop: 6, borderTop: "1px dashed #e0e3ea" }}>
+                    ⭐ <b>먼저 준비된 학생</b> — 모둠은 그대로 두고 이 학생만 다음 단원까지 공부하게 할 수 있어요.
+                    {early.map(({ m, r }) => (
+                      <div key={m.id} style={{ display: "flex", gap: 6, alignItems: "center", marginTop: 4 }}>
+                        <span>{m.nickname} <b style={{ color: "#1b7a4a" }}>{pct(r)}</b></span>
+                        <button onClick={() => saveLib({ studentTags: { ...(lib.studentTags ?? {}), [m.id]: [...tags, next[0]] } })
+                          .then(() => showToast?.(`${m.nickname}에게 '${name(next[0])}'까지 개별 범위를 줬어요.`))}
+                          style={{ ...T.chip, color: "#1f8a8a", borderColor: "#9fd3cf" }}>개별로 '{name(next[0])}' 추가</button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
           {cur && cur.members.length === 0 && <div style={{ ...T.card, fontSize: 12.5, color: "#888" }}>이 모둠에 아직 학생이 없어요.</div>}
           {cur && cur.members.length > 0 && columns.length === 0 && (
             <div style={{ ...T.card, fontSize: 12.5, color: "#888" }}>

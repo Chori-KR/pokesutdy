@@ -232,7 +232,7 @@ export default function ScopeTab({ lib, saveLib, questions, showToast }: Props) 
         </div>
       )}
 
-      <MasteryBoard lib={lib} />
+      <MasteryBoard lib={lib} saveLib={saveLib} showToast={showToast} />
     </div>
   );
 }
