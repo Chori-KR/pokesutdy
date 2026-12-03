@@ -63,6 +63,7 @@ export interface ApiQuestion {
   passage_id?: string | null;          // 딸린 지문 (내용은 /api/question/media 로 따로 받음)
   has_svg?: boolean;                   // 문제 그림이 있는지
   read_len?: number;                   // 읽을 글 길이(지문+문제)
+  mw?: number;                         // 맞춤 출제 가중치(성취기준 숙달 상태) — 없으면 1
 }
 
 // 지문 (출처 포함) — 학생 화면용

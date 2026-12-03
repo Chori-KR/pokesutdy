@@ -29,6 +29,7 @@ export interface LibSettings {
   groups?: StudyGroup[];
   studentGroups?: Record<string, string>;
   studentTags?: Record<string, string[]>;
+  adaptive?: boolean; // 학습경로 2-2: 숙달에 맞춘 출제 (없으면 켜짐)
 }
 
 const strList = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);

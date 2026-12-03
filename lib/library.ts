@@ -85,3 +85,32 @@ export function libraryMedia(id: string) {
   const p = q.passageId ? lib.passages.get(q.passageId) ?? null : null;
   return { svg: q.svg, passage: p };
 }
+
+// ── 단원별 성취기준 목록·성취기준 원문 (학습경로) ──
+let indexCache: LibIndex | null = null;
+export function getLibIndex(): LibIndex | null {
+  if (indexCache) return indexCache;
+  try {
+    indexCache = JSON.parse(readFileSync(path.join(process.cwd(), "public", "library", "index.json"), "utf8"));
+  } catch { return null; }
+  return indexCache;
+}
+
+// 단원 태그 → 성취기준 코드(교과서 순서), 그리고 교과서 순서 번호
+export function unitStdsMap(): { stds: Map<string, string[]>; order: Map<string, number> } {
+  const stds = new Map<string, string[]>(), order = new Map<string, number>();
+  let i = 0;
+  for (const b of getLibIndex()?.bands ?? []) for (const s of b.subjects) for (const u of s.units) {
+    stds.set(u.tag, u.stds ?? []); order.set(u.tag, i++);
+  }
+  return { stds, order };
+}
+
+let stdTexts: Record<string, string> | null = null;
+export function standardText(code: string): string {
+  if (!stdTexts) {
+    try { stdTexts = JSON.parse(readFileSync(path.join(process.cwd(), "public", "library", "standards.json"), "utf8")); }
+    catch { stdTexts = {}; }
+  }
+  return stdTexts?.[code] ?? "";
+}

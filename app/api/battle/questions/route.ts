@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireStudent, getClassSettings, recentResults } from "@/lib/api";
 import { loadServeQuestions } from "@/lib/questionServe";
 import { seoulToday } from "@/lib/game";
+import { masteryWeight, stdOf, studentMastery } from "@/lib/masteryServe";
 
 // 배틀 시작 전에 출제 중(active) 문제를 전부 프리로드 (명세 §7: 즉답 UX).
 // 정답 인덱스를 포함해 내려보내는 것은 M1의 의도된 절충 —
@@ -16,7 +17,7 @@ export async function GET(req: NextRequest) {
   // 배틀은 4지선다만(단답형은 문제풀이 탭), 그리고 레이드 전용 문제는 제외한다.
   // 지문이 딸린 문제는 '읽을 글'이 선생님이 정한 길이(battleReadMax) 이하인 것만 — 긴 글은 문제풀이에서.
   // 학생에게 공부 범위(모둠·개별)가 있으면 그 단원 안에서만.
-  const { battleReadMax, lib } = await getClassSettings(supa, student.class_id);
+  const { battleReadMax, lib, adaptive } = await getClassSettings(supa, student.class_id);
   const { questions, passages } = await loadServeQuestions(supa, student.class_id, { raid: false, readMax: battleReadMax, lib, studentId: student.id });
 
   // 학생 기록으로 (1) 문제별 최신 결과(가중치) (2) 오늘 배틀에서 이미 나온 문제(PP) 계산.
@@ -36,9 +37,13 @@ export async function GET(req: NextRequest) {
       seenToday.add(l.qid);
   }
 
+  // 학습경로 2-2: 성취기준 숙달 상태로 맞춤 출제 가중치(mw) — 도움 필요↑(쉬운 문제부터), 통과↓
+  const cells = adaptive ? await studentMastery(supa, student.id) : {};
   const withStats = questions.map((q) => {
     const r = lastResult.get(q.id);
-    return { ...q, last: !r ? "none" : r.correct ? "correct" : "wrong" };
+    const std = adaptive ? stdOf(q) : null;
+    const mw = std ? Math.round(masteryWeight(cells[std], q.difficulty) * 100) / 100 : 1;
+    return { ...q, last: !r ? "none" : r.correct ? "correct" : "wrong", ...(mw !== 1 ? { mw } : {}) };
   });
 
   return NextResponse.json({ questions: withStats, passages, seenTodayIds: [...seenToday] });

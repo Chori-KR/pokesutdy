@@ -133,6 +133,21 @@ export default function ScopeTab({ lib, saveLib, questions, showToast }: Props) 
         · 모둠이 없는 학생은 <b>반 전체 범위</b>(📚 기본 문제에서 켠 단원 + 우리 반 문제)로 공부해요
       </div>
 
+      {/* 학습경로 2-2: 숙달에 맞춘 출제 */}
+      <label style={{ ...T.card, display: "flex", alignItems: "center", gap: 10, marginBottom: 10, cursor: "pointer" }}>
+        <div style={{ flex: 1, fontSize: 13 }}>
+          <b>🎯 성취기준 숙달에 맞춰 출제</b>
+          <div style={{ fontSize: 11.5, color: "#777", marginTop: 3, lineHeight: 1.6 }}>
+            켜면(기본) 배틀·문제풀이에서 <b style={{ color: "#c0392b" }}>도움 필요</b> 성취기준 문제를 더 자주(쉬운 문제부터),
+            아직 못 맞힌 수준을 조금 더, <b style={{ color: "#1b7a4a" }}>통과</b>한 성취기준은 가끔 복습으로만 내요. 각 학생의 범위 안에서 자동으로 조절돼요.
+          </div>
+        </div>
+        <span onClick={(e) => { e.preventDefault(); saveLib({ adaptive: lib.adaptive === false }); }}
+          style={{ position: "relative", width: 40, height: 21, background: lib.adaptive !== false ? ACCENT : "#ccc", borderRadius: 11, cursor: "pointer", flexShrink: 0 }}>
+          <span style={{ position: "absolute", top: 2, left: lib.adaptive !== false ? 21 : 2, width: 17, height: 17, background: "#fff", borderRadius: "50%", transition: "left 0.2s" }} />
+        </span>
+      </label>
+
       <div style={{ display: "flex", gap: 8, marginBottom: 10, flexWrap: "wrap" }}>
         <input value={newName} onChange={(e) => setNewName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addGroup()}
           placeholder="새 모둠 이름 (예: 기초 모둠)" style={{ ...T.input, flex: 1, minWidth: 160 }} />

@@ -3,6 +3,7 @@ import { requireStudent, jsonError, getClassSettings, recentResults } from "@/li
 import { loadQuestionMedia, loadSolvePool } from "@/lib/questionServe";
 import { scopeOf } from "@/lib/libraryShared";
 import { areaGrouping, areaTree, matchPick } from "@/lib/areas";
+import { masteryWeight, stdOf, studentMastery } from "@/lib/masteryServe";
 
 // 문제풀이 출제 (명세 §4.5): 출제 중(active) 문제 + 기본 문제 은행(켠 단원)에서 1개.
 // 학생에게 공부 범위(모둠·개별)가 있으면 그 단원 안에서만.
@@ -38,7 +39,7 @@ export async function POST(req: NextRequest) {
   if (auth instanceof NextResponse) return auth;
   const { supa, student } = auth;
 
-  const { solveLimit, lib, allowStudentSubject } = await getClassSettings(supa, student.class_id);
+  const { solveLimit, lib, allowStudentSubject, adaptive } = await getClassSettings(supa, student.class_id);
   const solveCount = Number(student.day_state?.solveCount ?? 0);
   if (solveCount >= solveLimit)
     return jsonError(409, "오늘의 문제풀이를 모두 마쳤어요! 내일 또 만나요.");
@@ -89,7 +90,13 @@ export async function POST(req: NextRequest) {
     ? qs.filter((q) => q.passage_id === chain.id && !chain.done.includes(q.id) && q.id !== lastServed)
     : [];
   const pool = siblings.length > 0 ? siblings : qs;
-  const weights = pool.map((q) => weightOf(q.id));
+  // 학습경로 2-2: 성취기준 숙달에 맞춘 출제 — 도움 필요↑(쉬운 문제부터), 통과↓
+  const cells = adaptive ? await studentMastery(supa, student.id) : {};
+  const mwOf = (q: (typeof pool)[number]) => {
+    const std = adaptive ? stdOf(q) : null;
+    return std ? masteryWeight(cells[std], q.difficulty) : 1;
+  };
+  const weights = pool.map((q) => weightOf(q.id) * mwOf(q));
   const total = weights.reduce((a, b) => a + b, 0);
   let roll = Math.random() * total;
   let idx = 0;

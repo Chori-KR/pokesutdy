@@ -240,6 +240,7 @@ export default function BattleTab({ student, setStudent, moveDiff, timerOn, time
   function weightOf(x: ApiQuestion): number {
     let w = x.last === "none" ? 6 : x.last === "wrong" ? 4 : 1;
     if (servedToday.has(x.id)) w *= 0.2; // 오늘 이미 나온 문제는 되도록 나중에
+    w *= x.mw ?? 1; // 학습경로 2-2: 성취기준 숙달에 맞춘 출제(서버가 계산)
     return w;
   }
   // anyDiff=true면 난이도를 가리지 않고 전체에서 출제 (기술=난이도 설정 OFF일 때)

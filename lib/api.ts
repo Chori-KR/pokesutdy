@@ -211,7 +211,8 @@ export async function getClassSettings(supa: SupabaseClient, classId: string) {
     specialRate,                                                     // 특별 확률
     legendRate,                                                      // 전설 확률
     shinyRate: Math.min(1, Math.max(0, Number(s.shinyRate ?? DEFAULT_SHINY_RATE))), // 이로치 확률
-    battleReadMax: Math.max(0, Number(s.battleReadMax ?? DEFAULT_BATTLE_READ_MAX)),  // 배틀 지문 길이 상한(0=무제한)
+    battleReadMax: Math.max(0, Number(s.battleReadMax ?? DEFAULT_BATTLE_READ_MAX)),
+    adaptive: s.adaptive !== false, // 학습경로 2-2: 숙달에 맞춘 출제 (기본 켜짐)  // 배틀 지문 길이 상한(0=무제한)
     raid: {                                                          // 레이드(형성평가)
       on: s.raid?.on === true,
       pid: Math.min(MAX_DEX_ID, Math.max(1, Number(s.raid?.pid ?? 1))),
