@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { S } from "@/lib/styles";
 import { MAX_HP, myPokemonOf } from "@/lib/game";
 import { initAudio, isMuted, setMuted, SFX, stopBattleBgm } from "@/lib/sound";
-import { StudentData, ClassInfo, DayInfo, GameInfo } from "@/lib/types";
+import { StudentData, ClassInfo, DayInfo, GameInfo, StudentMastery } from "@/lib/types";
+import { ST_MARK } from "@/components/student/AreaPicker";
 import BallIcon from "@/components/BallIcon";
 import HpBar from "@/components/HpBar";
 import BattleTab from "@/components/student/BattleTab";
@@ -39,6 +40,12 @@ type Tab = "battle" | "raid" | "solve" | "explore" | "shop" | "dex" | "trade";
 
 export default function StudentHome({ student, setStudent, cls, caught, setCaught, counts, setCounts, shinies, setShinies, day, setDay, game, setGame, onLogout }: Props) {
   const [tab, setTab] = useState<Tab>("battle");
+  // 학습경로 2-2 C: 나의 성취기준 진행도·추천 단원 — 배틀·문제풀이 탭을 열 때마다 새로 받음
+  const [mastery, setMastery] = useState<StudentMastery | null>(null);
+  useEffect(() => {
+    if (tab !== "battle" && tab !== "solve") return;
+    fetch("/api/student/mastery").then((r) => (r.ok ? r.json() : null)).then((d) => d && setMastery(d)).catch(() => {});
+  }, [tab]);
   const [toast, setToast] = useState("");
   const [muted, setMutedState] = useState(false);
   const [quizOpen, setQuizOpen] = useState(false);
@@ -143,7 +150,10 @@ export default function StudentHome({ student, setStudent, cls, caught, setCaugh
         ))}
       </div>
 
-      {(tab === "battle" || tab === "solve") && cls.scope && <ScopeCard scope={cls.scope} />}
+      {(tab === "battle" || tab === "solve") && cls.scope && <ScopeCard scope={cls.scope} mastery={mastery} />}
+      {(tab === "battle" || tab === "solve") && !cls.scope && mastery && mastery.summary.total > 0 && (
+        <div style={{ ...S.panel, padding: "8px 12px", marginBottom: 10 }}><MasteryLine m={mastery} /></div>
+      )}
 
       {tab === "battle" && (
         <BattleTab
@@ -153,6 +163,7 @@ export default function StudentHome({ student, setStudent, cls, caught, setCaugh
           timerOn={cls.settings?.timerOn !== false}
           timeScale={cls.settings?.timeScale ?? 1.5}
           allowSubject={cls.settings?.allowStudentSubject === true}
+          mastery={mastery}
           caught={caught}
           setCaught={setCaught}
           counts={counts}
@@ -183,7 +194,7 @@ export default function StudentHome({ student, setStudent, cls, caught, setCaugh
           showToast={showToast}
         />
       )}
-      {tab === "solve" && <SolveTab student={student} setStudent={setStudent} day={day} setDay={setDay} allowSubject={cls.settings?.allowStudentSubject === true} />}
+      {tab === "solve" && <SolveTab student={student} setStudent={setStudent} day={day} setDay={setDay} allowSubject={cls.settings?.allowStudentSubject === true} mastery={mastery} />}
       {tab === "explore" && (
         <ExploreTab
           student={student}
@@ -240,7 +251,22 @@ export default function StudentHome({ student, setStudent, cls, caught, setCaugh
 }
 
 // 선생님이 정해 준 공부 범위 — 배틀·문제풀이는 이 단원 안에서만 나온다
-function ScopeCard({ scope }: { scope: NonNullable<ClassInfo["scope"]> }) {
+// 나의 성취기준 진행도 한 줄
+function MasteryLine({ m }: { m: StudentMastery }) {
+  const s = m.summary;
+  return (
+    <div style={{ fontSize: 11.5, color: "#555", display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+      <b style={{ color: "#333" }}>📈 나의 성취기준</b>
+      <span>🟢 통과 <b>{s.passed}</b></span>
+      <span>🟡 공부 중 <b>{s.learning}</b></span>
+      {s.help > 0 && <span>🔴 도움 필요 <b>{s.help}</b></span>}
+      <span style={{ color: "#999" }}>/ 전체 {s.total}</span>
+    </div>
+  );
+}
+
+function ScopeCard({ scope, mastery }: { scope: NonNullable<ClassInfo["scope"]>; mastery: StudentMastery | null }) {
+  const markOf = (t: string) => ST_MARK[mastery?.units.find((u) => u.tag === t)?.st ?? "none"];
   const [open, setOpen] = useState(false);
   const shown = open ? scope.tags : scope.tags.slice(0, 3);
   return (
@@ -256,7 +282,7 @@ function ScopeCard({ scope }: { scope: NonNullable<ClassInfo["scope"]> }) {
       ) : (
         <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
           {shown.map((t) => (
-            <span key={t} style={{ fontSize: 11, padding: "2px 8px", borderRadius: 8, background: "#e3f4f2", color: "#1f7a74" }}>{t}</span>
+            <span key={t} style={{ fontSize: 11, padding: "2px 8px", borderRadius: 8, background: "#e3f4f2", color: "#1f7a74" }}>{markOf(t) ? `${markOf(t)} ` : ""}{t}</span>
           ))}
           {scope.tags.length > 3 && (
             <button onClick={() => setOpen(!open)} style={{ fontSize: 11, padding: "2px 8px", borderRadius: 8, border: "1px solid #ddd", background: "transparent", color: "#888", cursor: "pointer" }}>
@@ -265,6 +291,7 @@ function ScopeCard({ scope }: { scope: NonNullable<ClassInfo["scope"]> }) {
           )}
         </div>
       )}
+      {mastery && mastery.summary.total > 0 && <div style={{ marginTop: 6 }}><MasteryLine m={mastery} /></div>}
     </div>
   );
 }

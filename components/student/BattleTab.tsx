@@ -8,7 +8,7 @@ import {
   EVOLVES_TO, evoWinsNeeded, evoPointCost, isStoneEvo,
   myPokemonOf, captureRate, wildLevelFor, josa, shuffle, sleep, BIOMES,
 } from "@/lib/game";
-import { ApiQuestion, StudentData, DayInfo, GameInfo } from "@/lib/types";
+import { ApiQuestion, StudentData, DayInfo, GameInfo, StudentMastery } from "@/lib/types";
 import Sprite from "@/components/Sprite";
 import ShinyFx from "@/components/student/ShinyFx";
 import SpriteAnim, { Sheet } from "@/components/student/SpriteAnim";
@@ -30,6 +30,7 @@ interface Props {
   timerOn: boolean;  // 교사 설정: 배틀 타이머 On/Off
   timeScale: number; // 교사 설정: 제한 시간 배수(넉넉하게)
   allowSubject: boolean; // 교사 설정: 학생이 출제 과목/단원을 고를 수 있는지 (기본 false)
+  mastery?: StudentMastery | null; // 학습경로 2-2 C: 추천 단원·진행도
   caught: number[];
   setCaught: (ids: number[]) => void;
   counts: Record<number, number>;
@@ -53,7 +54,7 @@ const CAPTURE_SHEET: Sheet = { src: "10.png", cols: 6, rows: 6, frames: 30 };
 
 const BALL_KINDS: BallKind[] = ["poke", "superb", "hyper", "master"];
 
-export default function BattleTab({ student, setStudent, moveDiff, timerOn, timeScale, allowSubject, caught, setCaught, counts, setCounts, shinies, setShinies, day, setDay, game, setGame, showToast }: Props) {
+export default function BattleTab({ student, setStudent, moveDiff, timerOn, timeScale, allowSubject, mastery, caught, setCaught, counts, setCounts, shinies, setShinies, day, setDay, game, setGame, showToast }: Props) {
   const [phase, setPhase] = useState<BattlePhase>("idle");
   const timeLimitFor = (diff: Difficulty) => Math.round(TIME_LIMIT[diff] * timeScale);
   const [bank, setBank] = useState<ApiQuestion[] | null>(null);
@@ -355,6 +356,7 @@ export default function BattleTab({ student, setStudent, moveDiff, timerOn, time
         if (!res) return;
         setStudent({ ...studentRef.current, xp: res.xp, level: res.level, points: res.points ?? studentRef.current.points });
         if (res.levelBonus > 0) showToast(`🎉 레벨 업! Lv.${res.level} — 보상 +${res.levelBonus}P`);
+        if (res.stdPassed) showToast(`🏅 성취기준 통과! +${res.stdPassed.reward}P`);
       });
       setMsg(`${mine.name}의 ${move.name}!`);
       setFx({ kind: mine.type, key: Date.now(), dir: "fwd", diff: move.diff });
@@ -823,7 +825,7 @@ export default function BattleTab({ student, setStudent, moveDiff, timerOn, time
           )}
 
           {/* 출제 범위 선택(교과 → 단원) — 교사가 허용(allowSubject)한 경우에만 */}
-          {allowSubject && <AreaPicker tree={tree} pick={pick} onChange={setPick} />}
+          {allowSubject && <AreaPicker tree={tree} pick={pick} onChange={setPick} mastery={mastery} />}
 
           <button onClick={() => beginBattle()} disabled={activeCount === 0 || battlesLeft <= 0} style={{ ...S.primaryBtn, width: "100%", opacity: activeCount === 0 || battlesLeft <= 0 ? 0.4 : 1 }}>
             야생 포켓몬을 찾는다! (오늘 {battlesLeft}번 남음)

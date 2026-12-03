@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { S } from "@/lib/styles";
 import { DIFF, SOLVE_REWARD } from "@/lib/game";
 import { SFX } from "@/lib/sound";
-import { StudentData, DayInfo, SolveQuestion } from "@/lib/types";
+import { StudentData, DayInfo, SolveQuestion , StudentMastery } from "@/lib/types";
 import MathText from "@/components/MathText";
 import AreaPicker, { areaPickerVisible } from "@/components/student/AreaPicker";
 import { AreaNode, AreaPick } from "@/lib/areas";
@@ -15,13 +15,14 @@ interface Props {
   setStudent: (s: StudentData) => void;
   day: DayInfo;
   setDay: (d: DayInfo) => void;
-  allowSubject?: boolean; // 교사 설정: 학생이 출제 영역(과목·단원)을 고를 수 있는지
+  allowSubject?: boolean;
+  mastery?: StudentMastery | null; // 학습경로 2-2 C: 추천 단원·진행도 // 교사 설정: 학생이 출제 영역(과목·단원)을 고를 수 있는지
 }
 
-interface Result { correct: boolean; answer_idx: number; answerText?: string; reward: number; level: number; levelBonus: number }
+interface Result { stdPassed?: { code: string; text: string; reward: number } | null; correct: boolean; answer_idx: number; answerText?: string; reward: number; level: number; levelBonus: number }
 
 // 문제풀이 (명세 §4.5): 정답 +20P, 하루 한도까지. 출제·채점은 전부 서버. (단답형 지원)
-export default function SolveTab({ student, setStudent, day, setDay, allowSubject = false }: Props) {
+export default function SolveTab({ student, setStudent, day, setDay, allowSubject = false, mastery }: Props) {
   const [q, setQ] = useState<SolveQuestion | null>(null);
   const [picked, setPicked] = useState<number | null>(null);
   const [sel, setSel] = useState<number | null>(null); // 선택→제출 2단계(제출 전 선택)
@@ -46,7 +47,7 @@ export default function SolveTab({ student, setStudent, day, setDay, allowSubjec
   }, [allowSubject]);
   const mustPick = allowSubject && areaPickerVisible(tree); // 범위를 먼저 골라야 문제를 받을 수 있음
   const needPick = mustPick && pick === null;
-  const areaPicker = mustPick ? <AreaPicker tree={tree} pick={pick} onChange={setPick} requirePick /> : null;
+  const areaPicker = mustPick ? <AreaPicker tree={tree} pick={pick} onChange={setPick} requirePick mastery={mastery} /> : null;
 
   const left = Math.max(0, day.solveLimit - day.solveCount);
 
@@ -190,6 +191,12 @@ export default function SolveTab({ student, setStudent, day, setDay, allowSubjec
           <div style={{ fontSize: 14, color: result.correct ? "#34c759" : "#ff3b30" }}>
             {result.correct ? `정답! +${result.reward}P +2XP` : isShort ? `아쉬워요! 정답: ${result.answerText}` : "아쉬워요! 정답을 확인하세요."}
           </div>
+          {result.stdPassed && (
+            <div style={{ fontSize: 12.5, color: "#7b5410", background: "#fff7e0", border: "1px solid #f6d27a", borderRadius: 10, padding: "6px 10px", marginTop: 6, lineHeight: 1.5 }}>
+              🏅 <b>성취기준 통과!</b> +{result.stdPassed.reward}P
+              {result.stdPassed.text && <div style={{ fontSize: 11, color: "#8a6d2b" }}>{result.stdPassed.text}</div>}
+            </div>
+          )}
           {result.levelBonus > 0 && (
             <div style={{ fontSize: 13, color: "#eaa300", marginTop: 4 }}>
               🎉 레벨 업! Lv.{result.level} — 보상 +{result.levelBonus}P

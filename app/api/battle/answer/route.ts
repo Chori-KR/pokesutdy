@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireStudent, jsonError, insertAnswerLog } from "@/lib/api";
 import { loadGradable, bumpQuestionStats } from "@/lib/questionServe";
 import { applyXp } from "@/lib/game";
+import { rewardStdPass } from "@/lib/masteryServe";
 
 // 배틀 답안 기록 — 서버가 정답을 대조해 통계(tries/wrong)와
 // 정답당 +2XP(승패 무관)를 권위 있게 반영한다.
@@ -46,5 +47,9 @@ export async function POST(req: NextRequest) {
   }
   await Promise.all(updates);
 
-  return NextResponse.json({ correct, answer_idx: q.answer_idx, xp, level, points, levelBonus });
+  // 학습경로 2-2 C: 정답으로 성취기준을 처음 통과하면 보상
+  let stdPassed = null;
+  if (correct) ({ points, stdPassed } = await rewardStdPass(supa, student.id, q, points));
+
+  return NextResponse.json({ correct, answer_idx: q.answer_idx, xp, level, points, levelBonus, stdPassed });
 }

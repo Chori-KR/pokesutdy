@@ -66,6 +66,15 @@ export interface ApiQuestion {
   mw?: number;                         // 맞춤 출제 가중치(성취기준 숙달 상태) — 없으면 1
 }
 
+// 학습경로 2-2 C — 학생 자신의 성취기준 진행도·추천 단원 (/api/student/mastery)
+export type UnitStatus = "passed" | "learning" | "help" | "none";
+export interface UnitMastery { tag: string; st: UnitStatus; total: number; passed: number; help: number; learning: number }
+export interface StudentMastery {
+  units: UnitMastery[];
+  recommend: { tag: string; reason: string }[];
+  summary: { passed: number; learning: number; help: number; total: number };
+}
+
 // 지문 (출처 포함) — 학생 화면용
 export interface PassageData { id: string; title: string; body: string; source: string; svg: string | null }
 export interface QuestionMediaData { svg: string | null; passage: PassageData | null }

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireStudent, jsonError, getClassSettings, insertAnswerLog } from "@/lib/api";
 import { loadGradable, bumpQuestionStats } from "@/lib/questionServe";
 import { SOLVE_REWARD, applyXp, gradeShort } from "@/lib/game";
+import { rewardStdPass } from "@/lib/masteryServe";
 
 // 문제풀이 채점 (명세 §4.5): 정답 +20P +2XP, 하루 한도까지. 통계·풀이 로그 집계.
 // M6: 레벨업 시 보상 포인트도 함께 지급.
@@ -40,7 +41,7 @@ export async function POST(req: NextRequest) {
   // 학생에게 정답 위치를 알려줄 땐(하이라이트) 셔플된 표시 순서 기준으로 변환
   const displayAnswerIdx = Array.isArray(order) ? order.indexOf(q.answer_idx) : q.answer_idx;
   const g = correct ? applyXp(student, 2) : { xp: student.xp, level: student.level, levelBonus: 0 };
-  const points = student.points + (correct ? SOLVE_REWARD : 0) + g.levelBonus;
+  let points = student.points + (correct ? SOLVE_REWARD : 0) + g.levelBonus;
   const day_state = { ...student.day_state, solveCount: solveCount + 1, solveQ: null, solveOrder: null };
 
   const [{ error }] = await Promise.all([
@@ -50,7 +51,12 @@ export async function POST(req: NextRequest) {
   ]);
   if (error) return jsonError(500, "저장에 실패했어요.");
 
+  // 학습경로 2-2 C: 정답으로 성취기준을 처음 통과하면 보상
+  let stdPassed = null;
+  if (correct) ({ points, stdPassed } = await rewardStdPass(supa, student.id, q, points));
+
   return NextResponse.json({
+    stdPassed,
     correct,
     answer_idx: displayAnswerIdx,
     answerText: q.type === "short" ? ((q.options as string[]) ?? [])[0] ?? "" : undefined,

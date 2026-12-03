@@ -74,3 +74,21 @@ export async function newlyPassed(supa: SupabaseClient, studentId: string, std: 
   const atts = (await studentAttempts(supa, studentId, 600)).filter((a) => a.std === std);
   return computeMastery(atts)[std]?.st === "passed";
 }
+
+// 성취기준 통과 보상 — 정답으로 성취기준을 처음 통과하면 +STD_PASS_REWARD P (한 성취기준당 한 번)
+export const STD_PASS_REWARD = 100;
+export async function rewardStdPass(
+  supa: SupabaseClient, studentId: string, q: { id: string; tag?: string | null; body?: string | null }, points: number,
+): Promise<{ points: number; stdPassed: { code: string; text: string; reward: number } | null }> {
+  const std = stdOf(q);
+  if (!std) return { points, stdPassed: null };
+  // 다른 요청(배틀 승리 등)과 겹쳐 게임 상태를 덮어쓰지 않도록 바로 직전에 다시 읽음
+  const { data: fresh } = await supa.from("students").select("points, game_state").eq("id", studentId).single();
+  const gs = (fresh?.game_state ?? {}) as Record<string, unknown>;
+  const done = Array.isArray(gs.passedStds) ? (gs.passedStds as string[]) : [];
+  if (!(await newlyPassed(supa, studentId, std, done))) return { points, stdPassed: null };
+  const next = Number(fresh?.points ?? points) + STD_PASS_REWARD;
+  await supa.from("students").update({ points: next, game_state: { ...gs, passedStds: [...done, std].slice(-1000) } }).eq("id", studentId);
+  const { standardText } = await import("@/lib/library");
+  return { points: next, stdPassed: { code: std, text: standardText(std), reward: STD_PASS_REWARD } };
+}
